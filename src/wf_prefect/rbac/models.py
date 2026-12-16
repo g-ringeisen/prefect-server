@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from dataclasses import dataclass
 from typing import List, Optional, Sequence
 from uuid import UUID
 
@@ -48,6 +49,14 @@ class RoleModel(Base):
     name: Mapped[str] = mapped_column(sa.String, nullable=False)
     # JSON list of scope values, e.g. ["see_flows", "run_flows"].
     scopes: Mapped[List[str]] = mapped_column(
+        JSON, server_default="[]", default=list, nullable=False
+    )
+    # Tag ACL: a role either sees everything, or only the objects carrying one of
+    # its ACL tags (full tags, e.g. ["ACL:COMPTA"]). See docs/acl-design.md.
+    acl_unrestricted: Mapped[bool] = mapped_column(
+        sa.Boolean, server_default=sa.false(), default=False, nullable=False
+    )
+    acl_tags: Mapped[List[str]] = mapped_column(
         JSON, server_default="[]", default=list, nullable=False
     )
     accounts: Mapped[List["AccountModel"]] = relationship(
@@ -152,7 +161,12 @@ async def list_roles(db: PrefectDBInterface) -> Sequence[schemas.Role]:
 
 @db_injector
 async def create_role(db: PrefectDBInterface, payload: schemas.RoleCreate) -> schemas.Role:
-    role = RoleModel(name=payload.name, scopes=[s.value for s in payload.scopes])
+    role = RoleModel(
+        name=payload.name,
+        scopes=[s.value for s in payload.scopes],
+        acl_unrestricted=payload.acl_unrestricted,
+        acl_tags=list(payload.acl_tags),
+    )
     async with db.session_context(begin_transaction=True) as session:
         session.add(role)
         await session.flush()
@@ -179,6 +193,10 @@ async def update_role(
             role.name = payload.name
         if payload.scopes is not None:
             role.scopes = [s.value for s in payload.scopes]
+        if payload.acl_unrestricted is not None:
+            role.acl_unrestricted = payload.acl_unrestricted
+        if payload.acl_tags is not None:
+            role.acl_tags = list(payload.acl_tags)
         await session.flush()
         await session.refresh(role)
         return schemas.Role.model_validate(role)
@@ -378,18 +396,34 @@ async def delete_api_key(db: PrefectDBInterface, account_id: UUID, key_id: UUID)
 # --------------------------------------------------------------------------- #
 
 
+@dataclass(frozen=True)
+class AccountGrants:
+    """What the roles of an account grant, consolidated."""
+
+    scopes: List[str]
+    acl_unrestricted: bool
+    acl_tags: frozenset[str]
+
+
 @db_injector
-async def get_scopes_for_account(db: PrefectDBInterface, account_id: UUID) -> List[str]:
-    """Consolidated, de-duplicated scope values of all roles of the account."""
+async def get_account_grants(db: PrefectDBInterface, account_id: UUID) -> AccountGrants:
+    """De-duplicated scopes and ACL of all roles of the account.
+
+    ACL: union of the roles' tags; one role with `acl_unrestricted` is enough.
+    An unknown account gets nothing (no scope, restricted, no tag).
+    """
     async with db.session_context(begin_transaction=True) as session:
         account = await session.get(AccountModel, account_id)
-        if account is None:
-            return []
+        roles = account.roles if account is not None else []
         scopes: dict[str, None] = {}
-        for role in account.roles:
+        for role in roles:
             for scope in role.scopes:
                 scopes[scope] = None
-        return list(scopes)
+        return AccountGrants(
+            scopes=list(scopes),
+            acl_unrestricted=any(role.acl_unrestricted for role in roles),
+            acl_tags=frozenset(tag for role in roles for tag in role.acl_tags),
+        )
 
 
 @db_injector

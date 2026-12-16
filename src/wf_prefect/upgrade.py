@@ -13,6 +13,14 @@ _SMOKE_TEST = """
 import wf_prefect.app, wf_prefect.rbac.models, wf_prefect.rbac.router
 import prefect.server.api.dependencies as d
 assert hasattr(d, 'get_created_by') and hasattr(d, 'get_updated_by')
+# Tag ACL (docs/acl-design.md): ORM classes / columns and tag filters it relies on.
+from prefect.server.database import orm_models
+from prefect.server.schemas.filters import DeploymentFilterTags, FlowRunFilterTags
+from wf_prefect.rbac.acl.criteria import REQUIRED_ORM_ATTRIBUTES
+for cls, attrs in REQUIRED_ORM_ATTRIBUTES.items():
+    for attr in attrs:
+        assert hasattr(getattr(orm_models, cls), attr), f'{cls}.{attr} missing'
+DeploymentFilterTags(any_=['x']).as_sql_filter(); FlowRunFilterTags(any_=['x']).as_sql_filter()
 """
 
 _PIN = re.compile(r"^prefect==.*$", re.MULTILINE)

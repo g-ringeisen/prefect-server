@@ -35,18 +35,24 @@ def create_custom_app():
     async def user_information(request: Request) -> JSONResponse:  # type: ignore[reportUnusedFunction]
         user = request.scope.get("user")
         authenticated = bool(user and user.is_authenticated)
+        acl = getattr(user, "acl", None) if authenticated else None
         return JSONResponse(
             {
                 "is_authenticated": authenticated,
                 "identity": user.identity if authenticated else None,
                 "display_name": user.display_name if authenticated else "",
                 "scopes": list(request.scope["auth"].scopes) if authenticated else [],
+                # Tag ACL (RBAC only): {"unrestricted": bool, "tags": [...]}, else null.
+                "acl": acl.as_dict() if acl else None,
             }
         )
 
     # The last middleware added is the outermost: authentication must run first.
     if settings.rbac_enabled:
         from .rbac import migrate as rbac_migrate
+        from .rbac.acl.criteria import install_acl_criteria
+        from .rbac.acl.middleware import AclContextMiddleware
+        from .rbac.acl.write_guard import AclWriteGuard
         from .rbac.middleware import AuthorizationMiddleware
         from .rbac.router import accounts_router, roles_router
 
@@ -54,6 +60,11 @@ def create_custom_app():
             logger.warning("RBAC_ENABLED without RBAC_ADMIN_AUTH_STRING: no admin can bootstrap accounts.")
         api_app.include_router(accounts_router)
         api_app.include_router(roles_router)
+        # Tag ACL (docs/acl-design.md). Order, outermost first: authentication ->
+        # route scopes -> ACL context -> write-time ACL checks -> Prefect.
+        install_acl_criteria()
+        api_app.add_middleware(AclWriteGuard, tag_prefix=settings.acl_tag_prefix)
+        api_app.add_middleware(AclContextMiddleware)
         api_app.add_middleware(AuthorizationMiddleware)
 
         original_lifespan = app.router.lifespan_context

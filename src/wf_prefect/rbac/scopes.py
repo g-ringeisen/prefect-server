@@ -129,3 +129,9 @@ class Scope(str, Enum):
     # ------------------------------------------------------------------ #
     MANAGE_ACCOUNTS = "manage_accounts"
     MANAGE_ROLES = "manage_roles"
+
+    # ------------------------------------------------------------------ #
+    # ACL: add or remove ACL tags (e.g. "ACL:COMPTA") on deployments and
+    # flow runs. See docs/acl-design.md.
+    # ------------------------------------------------------------------ #
+    MANAGE_ACL_TAGS = "manage_acl_tags"

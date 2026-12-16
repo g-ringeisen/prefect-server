@@ -19,6 +19,7 @@ from starlette.authentication import (
 from starlette.responses import JSONResponse
 
 from .config import AuthSettings, JWTSettings
+from .rbac.acl.context import UNRESTRICTED, AclContext
 
 ADMIN_GUID = UUID("5f622dbe-6ba3-4ce6-87bf-f66cb8326889")
 ADMIN_SCOPES = ["admin", "authenticated"]
@@ -64,9 +65,12 @@ def decode_user(token: str, settings: JWTSettings) -> User:
 
 
 class AuthUser(BaseUser):
-    def __init__(self, account_id: UUID, account_name: str) -> None:
+    """`acl`: the tag ACL of the user (RBAC), None when RBAC is disabled."""
+
+    def __init__(self, account_id: UUID, account_name: str, acl: Optional[AclContext] = None) -> None:
         self.account_id = account_id
         self.account_name = account_name
+        self.acl = acl
 
     @property
     def is_authenticated(self) -> bool:
@@ -81,7 +85,7 @@ class AuthUser(BaseUser):
         return str(self.account_id)
 
 
-ADMIN_USER = AuthUser(ADMIN_GUID, "Administrator")
+ADMIN_USER = AuthUser(ADMIN_GUID, "Administrator", acl=UNRESTRICTED)
 
 
 def on_auth_error(conn: HTTPConnection, exc: Exception) -> JSONResponse:
@@ -168,8 +172,10 @@ class AuthBackend(AuthenticationBackend):
 
     async def _for_account(self, account_id: UUID, name: str):
         scopes = ["authenticated"]
-        if self.settings.rbac_enabled:
-            from .rbac import models
+        if not self.settings.rbac_enabled:
+            return AuthUser(account_id, name), scopes
+        from .rbac import models
 
-            scopes += await models.get_scopes_for_account(account_id)
-        return AuthUser(account_id, name), scopes
+        grants = await models.get_account_grants(account_id)
+        acl = AclContext(unrestricted=grants.acl_unrestricted, tags=grants.acl_tags)
+        return AuthUser(account_id, name, acl), scopes + grants.scopes

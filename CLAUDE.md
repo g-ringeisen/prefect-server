@@ -21,10 +21,12 @@ Consignes et guidelines pour travailler sur ce projet. À compléter au fil de l
 | `src/wf_prefect/openapi.py` | Swagger : préfixe `/api` des chemins du schéma public (`/docs`), schémas de sécurité Basic/Bearer (bouton *Authorize*) et cadenas sur les routes non publiques. |
 | `src/wf_prefect/auth.py` | Décodage JWT (PyJWT) et `AuthBackend` Starlette (Basic admin / compte, Bearer JWT, API key) → `scope["user"]` + scopes. |
 | `src/wf_prefect/rbac/` | RBAC, porté depuis `prefect-rbac` (branche `wip/oss-rbac`) : `scopes.py`, `api_scopes.py` (arbre route → scopes requis), `models.py` (tables + accès base), `schemas.py`, `router.py` (`/accounts`, `/roles`), `middleware.py` (`AuthorizationMiddleware`), `migrate.py` + `migrations/` (Alembic). |
+| `src/wf_prefect/rbac/acl/` | ACL par tags (`docs/acl-design.md`) : `context.py` (`AclContext`, `ContextVar`), `middleware.py` (ACL de la requête courante, exception `POST /flows/`), `criteria.py` (filtre SQLAlchemy `do_orm_execute` + `with_loader_criteria` sur les tables Prefect), `write_guard.py` (contrôles à l'écriture des tags `ACL:*`, canaux réservés). |
+| `tests/acl_matrix.py` | Matrice de non-régression ACL contre un serveur démarré (`--admin user:password`). |
 | `pyproject.toml` | Paquet `wf-prefect` : point d'entrée console `wf_prefect` (`wf_prefect.cli:main`), dépendances lues dans `requirements.txt`, |
 | `src/wf_prefect/paths.py`, `upgrade.py` | `PREFECT_HOME` / répertoire de travail ; commande `upgrade-prefect`. |
 | `requirements.txt` | Dépendances d'exécution (source unique, lue par `pyproject.toml`) : `prefect` épinglé. |
-| `docs/acl-design.md` | Conception de la couche ACL par tags (approche validée, non implémentée). |
+| `docs/acl-design.md` | Conception de la couche ACL par tags (validée, implémentée dans `rbac/acl/`). |
 | `.env.example` | Modèle de `.env` : toutes les variables (JWT, RBAC, réglages Prefect) commentées et expliquées. Copier en `.env` (dans `PREFECT_HOME`) ; `.env` n'est **jamais** versionné. |
 | `prefect.toml` | Configuration serveur (API 127.0.0.1:4200, PostgreSQL, UI, scheduler). |
 | `profiles.toml`, `memo_store.toml` | Générés par Prefect dans `PREFECT_HOME`. Ne pas éditer à la main. |

@@ -1,6 +1,6 @@
 # Conception — couche ACL par tags (côté serveur)
 
-Statut : **approche validée** le 16/12/2026 (filtre SQL automatique, section 2.2) ; points de la section 6 tranchés. Prefect 3.9.6 installé. Rien n'est implémenté.
+Statut : **approche validée** le 16/12/2026 (filtre SQL automatique, section 2.2) ; points de la section 6 tranchés. Prefect 3.9.6 installé. Implémenté dans `src/wf_prefect/rbac/acl/` ; matrice de tests : `tests/acl_matrix.py`.
 
 ## 1. Rappel des décisions
 
