@@ -24,6 +24,11 @@ def create_custom_app():
     api_app = app.api_app
     api_app.dependency_overrides[prefect_dependencies.get_created_by] = custom_get_created_by
     api_app.dependency_overrides[prefect_dependencies.get_updated_by] = custom_get_updated_by
+    # Most routes depend on the async variants. Prefect currently maps them to the
+    # overrides above through a private table: register them explicitly as well.
+    for name, override in (("aget_created_by", custom_get_created_by), ("aget_updated_by", custom_get_updated_by)):
+        if hasattr(prefect_dependencies, name):
+            api_app.dependency_overrides[getattr(prefect_dependencies, name)] = override
 
     if os.environ.get("PREFECT_SERVER_API_AUTH_STRING"):
         logger.warning(
