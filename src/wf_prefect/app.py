@@ -8,12 +8,12 @@ from fastapi import Request
 from prefect.server.api.server import create_app
 from prefect.settings import PREFECT_SERVER_API_BASE_PATH, PREFECT_SERVER_DATABASE_MIGRATE_ON_START
 from starlette.middleware.authentication import AuthenticationMiddleware
-from starlette.responses import JSONResponse
 
 from .auth import AuthBackend, on_auth_error
 from .config import AuthSettings
 from .dependencies import custom_get_created_by, custom_get_updated_by
 from .openapi import customize_openapi
+from .schemas import AclInfo, UserInfo
 
 logger = logging.getLogger(__name__)
 
@@ -37,19 +37,18 @@ def create_custom_app():
         )
 
     @api_app.get("/me", tags=["Root"])
-    async def user_information(request: Request) -> JSONResponse:  # type: ignore[reportUnusedFunction]
+    async def user_information(request: Request) -> UserInfo:  # type: ignore[reportUnusedFunction]
+        """The caller: identity, scopes and tag ACL (to adapt a UI to the user's rights)."""
         user = request.scope.get("user")
-        authenticated = bool(user and user.is_authenticated)
-        acl = getattr(user, "acl", None) if authenticated else None
-        return JSONResponse(
-            {
-                "is_authenticated": authenticated,
-                "identity": user.identity if authenticated else None,
-                "display_name": user.display_name if authenticated else "",
-                "scopes": list(request.scope["auth"].scopes) if authenticated else [],
-                # Tag ACL (RBAC only): {"unrestricted": bool, "tags": [...]}, else null.
-                "acl": acl.as_dict() if acl else None,
-            }
+        if not (user and user.is_authenticated):
+            return UserInfo(is_authenticated=False)
+        acl = getattr(user, "acl", None)
+        return UserInfo(
+            is_authenticated=True,
+            identity=user.identity,
+            display_name=user.display_name,
+            scopes=list(request.scope["auth"].scopes),
+            acl=AclInfo(**acl.as_dict()) if acl else None,
         )
 
     # The last middleware added is the outermost: authentication must run first.
@@ -91,6 +90,7 @@ def create_custom_app():
 
     # Swagger: /docs (public app, paths prefixed with the API mount path) and /api/docs.
     security = settings.authentication_enabled
-    customize_openapi(app, prefix=PREFECT_SERVER_API_BASE_PATH.value() or "/api", security=security)
-    customize_openapi(api_app, security=security)
+    docs = dict(security=security, rbac=settings.rbac_enabled, acl_tag_prefix=settings.acl_tag_prefix)
+    customize_openapi(app, prefix=PREFECT_SERVER_API_BASE_PATH.value() or "/api", **docs)
+    customize_openapi(api_app, **docs)
     return app

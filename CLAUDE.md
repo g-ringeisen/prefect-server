@@ -18,7 +18,8 @@ Consignes et guidelines pour travailler sur ce projet. À compléter au fil de l
 | `src/wf_prefect/app.py` | Fabrique `create_custom_app()` : app Prefect + surcharges de dépendances. |
 | `src/wf_prefect/dependencies.py` | `custom_get_created_by` / `custom_get_updated_by` (provenance : automation, puis utilisateur authentifié, puis en-têtes `X-User-Id` / `X-User-Name`). |
 | `src/wf_prefect/config.py` | `AuthSettings` / `JWTSettings`, lues dans les variables d'environnement. |
-| `src/wf_prefect/openapi.py` | Swagger : préfixe `/api` des chemins du schéma public (`/docs`), schémas de sécurité Basic/Bearer (bouton *Authorize*) et cadenas sur les routes non publiques. |
+| `src/wf_prefect/openapi.py` | Swagger : préfixe `/api` des chemins du schéma public (`/docs`), schémas de sécurité Basic/Bearer (bouton *Authorize*) et cadenas sur les routes non publiques. Avec RBAC : scopes requis, réponses 401/403/404 et règles ACL ajoutés à chaque route (ce que les middlewares imposent et que FastAPI ne voit pas). |
+| `src/wf_prefect/schemas.py` | Schémas de réponse des routes ajoutées à l'API (`UserInfo` / `AclInfo` de `GET /me`). |
 | `src/wf_prefect/auth.py` | Décodage JWT (PyJWT) et `AuthBackend` Starlette (Basic admin / compte, Bearer JWT, API key) → `scope["user"]` + scopes. |
 | `src/wf_prefect/rbac/` | RBAC, porté depuis `prefect-rbac` (branche `wip/oss-rbac`) : `scopes.py`, `api_scopes.py` (arbre route → scopes requis), `models.py` (tables + accès base), `schemas.py`, `router.py` (`/accounts`, `/roles`), `middleware.py` (`AuthorizationMiddleware`), `migrate.py` + `migrations/` (Alembic). |
 | `src/wf_prefect/rbac/acl/` | ACL par tags (`docs/acl-design.md`) : `context.py` (`AclContext`, `ContextVar`), `middleware.py` (ACL de la requête courante, exception `POST /flows/`), `criteria.py` (filtre SQLAlchemy `do_orm_execute` + `with_loader_criteria` sur les tables Prefect), `write_guard.py` (contrôles à l'écriture des tags `ACL:*`, canaux réservés). |

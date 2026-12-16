@@ -78,8 +78,8 @@ class AclWriteGuard:
 
         method = scope["method"]
         segments = path.split("/")
-        handler = self._handler(method, segments)
-        reserved = self._is_reserved(method, segments, path)
+        handler = self.handler_for(method, segments)
+        reserved = self.is_reserved(method, segments, path)
         if not reserved and handler is None:
             await self.app(scope, receive, send)
             return
@@ -111,14 +111,14 @@ class AclWriteGuard:
 
     # -------------------------------------------------------------- routing --
 
-    def _is_reserved(self, method: str, segments: list[str], path: str) -> bool:
+    def is_reserved(self, method: str, segments: list[str], path: str) -> bool:
         head, rest = segments[0], "/".join(segments[1:])
         for m, h, r in _RESERVED_HTTP:
             if m == method and h == head and (r is None or r == rest):
                 return True
         return any(m == method and path.startswith(p) for m, p in _RESERVED_HTTP_PREFIXES)
 
-    def _handler(self, method: str, segments: list[str]):
+    def handler_for(self, method: str, segments: list[str]):
         match method, segments:
             case "POST", ["deployments"] | ["deployments", ""]:
                 return self._create_deployment

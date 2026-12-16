@@ -25,6 +25,19 @@ from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from .context import AclContext, restricted_acl
 
+# API routes whose results go through these rules (used to document them in OpenAPI).
+FILTERED_ROUTE_PREFIXES = (
+    "flows/", "deployments/", "flow_runs/", "task_runs/", "logs/", "artifacts/",
+    "flow_run_states/", "task_run_states/", "ui/flows/", "ui/flow_runs/", "ui/task_runs/",
+)
+FILTERED_ROUTE_SUFFIXES = ("/get_scheduled_flow_runs", "/get_runs")
+
+
+def is_filtered_route(path: str) -> bool:
+    path = path.strip("/") + "/"
+    return path.startswith(FILTERED_ROUTE_PREFIXES) or path.rstrip("/").endswith(FILTERED_ROUTE_SUFFIXES)
+
+
 # ORM classes and columns the rules rely on: checked by `upgrade-prefect`.
 REQUIRED_ORM_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     "Deployment": ("id", "flow_id", "tags"),
