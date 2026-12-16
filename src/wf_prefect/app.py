@@ -1,0 +1,80 @@
+"""Application factory: the Prefect server app with our overrides applied."""
+import logging
+import os
+from contextlib import asynccontextmanager
+
+import prefect.server.api.dependencies as prefect_dependencies
+from fastapi import Request
+from prefect.server.api.server import create_app
+from prefect.settings import PREFECT_SERVER_API_BASE_PATH, PREFECT_SERVER_DATABASE_MIGRATE_ON_START
+from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.responses import JSONResponse
+
+from .auth import AuthBackend, on_auth_error
+from .config import AuthSettings
+from .dependencies import custom_get_created_by, custom_get_updated_by
+from .openapi import customize_openapi
+
+logger = logging.getLogger(__name__)
+
+
+def create_custom_app():
+    settings = AuthSettings.from_env()
+    app = create_app(final=True, webserver_only=False)
+    api_app = app.api_app
+    api_app.dependency_overrides[prefect_dependencies.get_created_by] = custom_get_created_by
+    api_app.dependency_overrides[prefect_dependencies.get_updated_by] = custom_get_updated_by
+
+    if os.environ.get("PREFECT_SERVER_API_AUTH_STRING"):
+        logger.warning(
+            "PREFECT_SERVER_API_AUTH_STRING is set: Prefect's own Basic-auth check rejects "
+            "JWT/API-key requests. Use RBAC_ADMIN_AUTH_STRING instead."
+        )
+
+    @api_app.get("/me", tags=["Root"])
+    async def user_information(request: Request) -> JSONResponse:  # type: ignore[reportUnusedFunction]
+        user = request.scope.get("user")
+        authenticated = bool(user and user.is_authenticated)
+        return JSONResponse(
+            {
+                "is_authenticated": authenticated,
+                "identity": user.identity if authenticated else None,
+                "display_name": user.display_name if authenticated else "",
+                "scopes": list(request.scope["auth"].scopes) if authenticated else [],
+            }
+        )
+
+    # The last middleware added is the outermost: authentication must run first.
+    if settings.rbac_enabled:
+        from .rbac import migrate as rbac_migrate
+        from .rbac.middleware import AuthorizationMiddleware
+        from .rbac.router import accounts_router, roles_router
+
+        if not settings.admin_auth_string:
+            logger.warning("RBAC_ENABLED without RBAC_ADMIN_AUTH_STRING: no admin can bootstrap accounts.")
+        api_app.include_router(accounts_router)
+        api_app.include_router(roles_router)
+        api_app.add_middleware(AuthorizationMiddleware)
+
+        original_lifespan = app.router.lifespan_context
+
+        @asynccontextmanager
+        async def lifespan(a):
+            async with original_lifespan(a) as state:
+                # Same switch as Prefect's own migrations, applied after them.
+                if PREFECT_SERVER_DATABASE_MIGRATE_ON_START.value():
+                    await rbac_migrate.upgrade()
+                yield state
+
+        app.router.lifespan_context = lifespan
+
+    if settings.authentication_enabled:
+        api_app.add_middleware(AuthenticationMiddleware, backend=AuthBackend(settings), on_error=on_auth_error)
+    else:
+        logger.warning("No JWT_SECRET_KEY / RBAC_ADMIN_AUTH_STRING / RBAC_ENABLED: authentication disabled.")
+
+    # Swagger: /docs (public app, paths prefixed with the API mount path) and /api/docs.
+    security = settings.authentication_enabled
+    customize_openapi(app, prefix=PREFECT_SERVER_API_BASE_PATH.value() or "/api", security=security)
+    customize_openapi(api_app, security=security)
+    return app

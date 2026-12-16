@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wf-prefect"
+version = "0.1.0"
+description = "Customised Prefect server (JWT, RBAC) for WurthETL."
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.scripts]
+wf_prefect = "wf_prefect.cli:main"
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wf_prefect = ["rbac/migrations/script.py.mako"]
