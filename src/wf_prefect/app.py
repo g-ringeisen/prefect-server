@@ -14,6 +14,7 @@ from .config import AuthSettings
 from .dependencies import custom_get_created_by, custom_get_updated_by
 from .openapi import customize_openapi
 from .schemas import AclInfo, UserInfo
+from .ui import mount_ui
 
 logger = logging.getLogger(__name__)
 
@@ -93,4 +94,7 @@ def create_custom_app():
     docs = dict(security=security, rbac=settings.rbac_enabled, acl_tag_prefix=settings.acl_tag_prefix)
     customize_openapi(app, prefix=PREFECT_SERVER_API_BASE_PATH.value() or "/api", **docs)
     customize_openapi(api_app, **docs)
+
+    # Our React UI (ui/dist) replaces Prefect's at "/" when it has been built.
+    mount_ui(app, auth_enabled=settings.authentication_enabled, acl_tag_prefix=settings.acl_tag_prefix)
     return app

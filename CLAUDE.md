@@ -6,7 +6,7 @@ Consignes et guidelines pour travailler sur ce projet. À compléter au fil de l
 
 - Serveur **Prefect** (API + UI + scheduler) personnalisé, faisant partie de l'écosystème WurthETL.
 - Dépôts voisins (dossier parent `WurthETL/`) : `PrefectGateway`, `prefect-file-transfer`, `prefect-rbac`, `prefect-wf`, `prefect-workers`. Ne pas les modifier depuis ce projet sans demande explicite.
-- Ce dépôt ne contient **pas de flows** : uniquement le démarrage et la personnalisation du serveur.
+- Ce dépôt ne contient **pas de flows** : uniquement le démarrage et la personnalisation du serveur, et son UI React (`ui/`).
 
 ## Structure
 
@@ -23,6 +23,8 @@ Consignes et guidelines pour travailler sur ce projet. À compléter au fil de l
 | `src/wf_prefect/auth.py` | Décodage JWT (PyJWT) et `AuthBackend` Starlette (Basic admin / compte, Bearer JWT, API key) → `scope["user"]` + scopes. |
 | `src/wf_prefect/rbac/` | RBAC, porté depuis `prefect-rbac` (branche `wip/oss-rbac`) : `scopes.py`, `api_scopes.py` (arbre route → scopes requis), `models.py` (tables + accès base), `schemas.py`, `router.py` (`/accounts`, `/roles`), `middleware.py` (`AuthorizationMiddleware`), `migrate.py` + `migrations/` (Alembic). |
 | `src/wf_prefect/rbac/acl/` | ACL par tags (`docs/acl-design.md`) : `context.py` (`AclContext`, `ContextVar`), `middleware.py` (ACL de la requête courante, exception `POST /flows/`), `criteria.py` (filtre SQLAlchemy `do_orm_execute` + `with_loader_criteria` sur les tables Prefect), `write_guard.py` (contrôles à l'écriture des tags `ACL:*`, canaux réservés). |
+| `src/wf_prefect/ui.py` | Sert l'UI React compilée (`ui/dist`, ou `WF_UI_DIRECTORY`) à `/` à la place de l'UI de Prefect, et laisse `ui-v2` de Prefect à `/v2` (réservée aux admins). `GET /ui-settings` garde le format de Prefect, lu par les deux UI, plus `acl_tag_prefix` (affichage des tags ACL). Sans build, l'UI de Prefect reste servie. |
+| `ui/` | UI React (même pile que `ui-v2` de Prefect : Vite, React 19, TanStack Router/Query, Tailwind 4, `openapi-fetch`). Client API typé `src/api/prefect.ts` généré depuis notre OpenAPI ; droits via `GET /me` (`src/auth/`, `usePermissions`, `<Can>`). Composants repris de `ui-v2` listés dans `ui/NOTICE.md`. |
 | `tests/acl_matrix.py` | Matrice de non-régression ACL contre un serveur démarré (`--admin user:password`). |
 | `pyproject.toml` | Paquet `wf-prefect` : point d'entrée console `wf_prefect` (`wf_prefect.cli:main`), dépendances lues dans `requirements.txt`, |
 | `src/wf_prefect/paths.py`, `upgrade.py` | `PREFECT_HOME` / répertoire de travail ; commande `upgrade-prefect`. |
@@ -42,6 +44,15 @@ wf_prefect start                      # démarre le serveur (défaut sans argume
 wf_prefect migrate upgrade [rev]      # schéma RBAC : upgrade / downgrade [rev] / current / history
 wf_prefect migrate revision -m "msg"  # nouvelle révision (autogenerate)
 wf_prefect upgrade-prefect [version]  # met à jour Prefect (sans argument : dernière version)
+```
+
+UI (dans `ui/`, Node >= 22.13) :
+
+```bash
+npm install                # une fois (.npmrc : legacy-peer-deps, comme ui-v2)
+npm run dev                # serveur Vite, proxy /api et /ui-settings vers 127.0.0.1:4200
+npm run build              # ui/dist, servi par `wf_prefect start` à la racine
+npm run service-sync       # régénère src/api/prefect.ts (serveur démarré avec RBAC_ENABLED=true)
 ```
 
 `PREFECT_HOME` : variable d'environnement si définie, sinon la racine du projet. C'est aussi le répertoire de travail, car Prefect y lit `prefect.toml`. `python -m wf_prefect` reste équivalent.
@@ -88,6 +99,12 @@ Prérequis : PostgreSQL local sur `localhost:5432` (base `prefect`). UI : http:/
 - Tester en démarrant réellement le serveur et en appelant `/api/health` ; un import qui passe ne prouve pas que l'app démarre.
 - Pas de nouvelle dépendance sans la signaler (et l'ajouter à `requirements.txt`, volontairement minimal : seul `prefect` y figure, épinglé ; il apporte déjà `asyncpg`, `fastapi` et `uvicorn`).
 - **Mise à jour de Prefect** : uniquement via `wf_prefect upgrade-prefect [version]` (sans argument = dernière version). La commande met à jour le pin, vérifie que les points d'extension du package `wf_prefect` existent encore et revient en arrière sinon. Ne pas éditer le pin à la main.
+
+### UI
+- Reprendre les composants de `ui-v2` (`../prefect-rbac/ui-v2`) plutôt que les réécrire : copie sélective, puis ajout dans `ui/NOTICE.md` (licence Apache 2.0, commit d'origine). Pas de dépendance aux paquets Vue `@prefecthq/*` (UI v1 supprimée en Prefect 3.10).
+- L'UI ne fait qu'afficher selon les droits (`/me`) : toute la sécurité reste côté serveur.
+- Après un changement de l'API (routes, schémas), relancer `npm run service-sync`.
+- **`ui-v2` de Prefect à `/v2`, réservée aux admins** : elle ne s'adapte pas aux droits. Sa connexion (`identifiant:mot de passe` dans le champ mot de passe, encodé en Basic) est validée par `GET /api/admin/version`, une route `admin` : un compte sans le scope `admin` reçoit un 403 et ne peut pas se connecter. Ne pas ouvrir `/admin/version` à d'autres scopes. Après une montée de version de Prefect, vérifier `/v2/` et `/ui-settings` (format `UISettings`).
 
 ### Git
 - `.gitignore` exclut `.venv/`, `__pycache__/`, `.sdk_telemetry/`, `.env`, `*.db` et les fichiers générés par Prefect (`profiles.toml`, `memo_store.toml`). Commits seulement sur demande.
